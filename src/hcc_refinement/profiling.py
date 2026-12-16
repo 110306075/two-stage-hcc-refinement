@@ -9,10 +9,12 @@ MIB = 1024**2
 
 DETAIL_FIELDS = (
     'segmentation_read_and_validation', 'probability_decode',
-    'probability_validation', 'probability_reload_and_alignment', 'ct_read',
+    'probability_validation', 'probability_extract_and_alignment', 'ct_read',
     'ct_alignment_and_conversion', 'components', 'patches_and_scoring',
     'reconstruction', 'stage2_export', 'stage1_export',
 )
+V020_FIELDS = tuple('probability_reload_and_alignment' if k == 'probability_extract_and_alignment'
+                    else k for k in DETAIL_FIELDS)
 LEGACY_FIELDS = ('components', 'patches_and_scoring', 'reconstruction')
 
 
@@ -49,11 +51,20 @@ def summarize_reports(root: Path):
     if len(set(keys)) != len(keys):
         raise ValueError('Duplicate fold/case report')
     timings = [r['timing_seconds'] for r in reports]
-    detailed = [all(k in t for k in DETAIL_FIELDS) for t in timings]
-    if any(detailed) and not all(detailed):
-        raise ValueError('Do not mix legacy and detailed reports')
-    fields = DETAIL_FIELDS if all(detailed) else LEGACY_FIELDS
-    residual = 'unattributed' if all(detailed) else 'io_and_overhead'
+    schemas = []
+    for t in timings:
+        if all(k in t for k in DETAIL_FIELDS):
+            schemas.append(DETAIL_FIELDS)
+        elif all(k in t for k in V020_FIELDS):
+            schemas.append(V020_FIELDS)
+        elif any(k in t for k in set(DETAIL_FIELDS + V020_FIELDS) - set(LEGACY_FIELDS)):
+            raise ValueError('Incomplete detailed timing report')
+        else:
+            schemas.append(LEGACY_FIELDS)
+    if any(schema != schemas[0] for schema in schemas):
+        raise ValueError('Do not mix timing schemas in a profile')
+    fields = schemas[0]
+    residual = 'io_and_overhead' if fields == LEGACY_FIELDS else 'unattributed'
     rows = []
     for t in timings:
         row = {k: float(t[k]) for k in fields}

@@ -74,3 +74,12 @@ def test_profile_inference_cli(tmp_path):
     for stage in ('stage1', 'stage2'):
         arr = sitk.GetArrayFromImage(sitk.ReadImage(str(output/stage/'case.nii.gz')))
         assert np.array_equal(arr, mask == 2)
+
+
+def test_v020_profile_compatibility(tmp_path):
+    from hcc_refinement.profiling import V020_FIELDS
+    write_report(tmp_path, 'old', {**dict.fromkeys(V020_FIELDS, 1.), 'end_to_end': 12.})
+    assert 'probability_reload_and_alignment' in summarize_reports(tmp_path)['metrics']
+    write_report(tmp_path, 'new', {**dict.fromkeys(DETAIL_FIELDS, 1.), 'end_to_end': 12.})
+    with pytest.raises(ValueError, match='mix'):
+        summarize_reports(tmp_path)

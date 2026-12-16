@@ -3,7 +3,8 @@ from pathlib import Path
 from time import perf_counter
 import numpy as np
 import SimpleITK as sitk
-from .components import load_probs, same_sitk_grid, TUMOR_IDX
+from .components import _to_grid, same_sitk_grid, TUMOR_IDX
+from .probabilities import validate_probabilities, extract_tumor_channel
 
 
 def load_case(image, segmentation, probabilities, timings=None):
@@ -18,6 +19,7 @@ def load_case(image, segmentation, probabilities, timings=None):
     if not np.isin(labels, [0, 1, 2]).all():
         raise ValueError('Expected nnU-Net labels 0=background, 1=liver, 2=tumor')
     mask = labels == TUMOR_IDX
+    del labels
     timings['segmentation_read_and_validation'] = perf_counter() - start
     start = perf_counter()
     with np.load(probabilities, allow_pickle=False) as archive:
@@ -27,15 +29,15 @@ def load_case(image, segmentation, probabilities, timings=None):
         timings['probability_decode'] = perf_counter() - start
         start = perf_counter()
         shape = tuple(ref.GetSize()[::-1])
-        if raw.ndim != 4 or raw.shape[0] != 3 or raw.shape[1:] not in (shape, shape[::-1]):
-            raise ValueError('Expected three native-grid probability channels (zyx or xyz)')
-        if not np.isfinite(raw).all() or np.any((raw < 0) | (raw > 1)):
-            raise ValueError('Invalid probability tensor')
-    del raw
+        validate_probabilities(raw, shape)
     timings['probability_validation'] = perf_counter() - start
     start = perf_counter()
-    _, prob = load_probs(probabilities, segmentation, ref)
-    timings['probability_reload_and_alignment'] = perf_counter() - start
+    tumor = extract_tumor_channel(raw, shape)
+    del raw
+    # Preserve the reference loader's float32 conversion and physical-grid interpolation.
+    prob = _to_grid(tumor, ref, ref)
+    del tumor
+    timings['probability_extract_and_alignment'] = perf_counter() - start
     start = perf_counter()
     ct = sitk.ReadImage(str(image))
     timings['ct_read'] = perf_counter() - start

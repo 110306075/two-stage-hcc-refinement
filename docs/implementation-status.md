@@ -22,3 +22,10 @@ Research-server validation reported by the project developer: v0.1.1 native and 
 Version 0.2.0 adds timings and memory measurements without modifying inference decisions, input conversion, CNN execution, or export format. Local CPU testing of this update is recorded below; GPU regression, NIfTI integration and new performance measurements are still required.
 
 Local verification for this revision: 10 tests passed, 2 skipped (SimpleITK not installed); CLI help, synthetic quickstart and Python compilation passed. No GPU or Docker validation was run for v0.2.0.
+
+
+## 0.3.0 single-pass input loading
+
+The project developer reported successful v0.2.0 native fold 0 component and mask verification. See `profiling.md` for the measured bottleneck. The standalone inference path now removes the second NPZ load, duplicate segmentation read and unused liver-channel resample; it retains validation of all channels and the original tumor-grid conversion. Validation uses bounded temporary arrays, and the extracted tumor array owns its data. No model, component decision, training or research-loader change is intended.
+
+Local CPU verification: 29 tests passed and 4 skipped (SimpleITK unavailable). Skipped tests include the two new NIfTI exact-comparison/single-load tests, the original NIfTI roundtrip and the profiling CLI image integration test. Python compilation, CLI version and synthetic quickstart passed. Full native and Docker regression, measured speedup and peak memory comparison remain pending.

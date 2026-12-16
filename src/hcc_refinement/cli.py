@@ -81,7 +81,7 @@ def predict(args):
         times.append(report['timing_seconds']['end_to_end'])
         LOG.info('Completed %s (%d components)', cid, len(result.decisions))
     elapsed = perf_counter() - run_start
-    (args.output / 'run.json').write_text(json.dumps({'n_cases': len(times), 'model_init_seconds': init_time,
+    (args.output / 'run.json').write_text(json.dumps({'software_version': __version__, 'n_cases': len(times), 'model_init_seconds': init_time,
         'mean_case_seconds': sum(times)/len(times), 'cases_per_minute_excluding_init': 60*len(times)/sum(times),
         'device': args.device, 'batch_size': args.batch_size,
         'wall_seconds_excluding_init': elapsed, 'wall_cases_per_minute': 60*len(times)/elapsed,

@@ -1,12 +1,36 @@
-# Validation before release
+# Research reproduction and validation
 
-1. Keep original research code, thresholds, checkpoints and outputs unchanged. Use an authorized server checkout of this package. Install dependencies in a new environment, or initially use a copy of the original environment. Do not overwrite the original outputs.
-2. Run `python -m pytest -q` (CPU). NIfTI test requires SimpleITK. Test results with synthetic weights do not establish paper equivalence.
-3. Assemble the real bundle with `hcc-refine pack-model` (see README). Verify checkpoint permissions and provenance. `weights_only=True` is used; never trust unknown model artifacts. Select the original fold explicitly, not the best-performing fold.
-4. For each fold, ensure each original exported mask and GT have identical physical grids (size, spacing, origin and direction). If not, investigate before asserting equivalence. Run `hcc-refine predict --images "$RAW_DIR/imagesTr" --predictions "$RESULTS_RUN/fold_0/validation" --bundle "$BUNDLE" --fold 0 --device cuda:0 --batch-size 4 --output "$NEW_OUT/fold_0"`. Repeat for folds 1–4. Batch size 4 matches the original training evaluation default; CUDA numeric differences remain possible.
-5. Compare live scores and decisions: `hcc-refine verify-oof --reference "$ORIGINAL_B2/oof_per_component.csv" --reports "$NEW_OUT/fold_0/reports" --fold 0`. Repeat for all folds. Default score tolerance 3e-4 follows the original score verification option. Do not relax tolerances just to pass. A sign or gamma-boundary mismatch is a failure even if numeric error is small.
-6. Compare voxel masks and physical geometry with the original exported R1a and B2 masks (legacy names for Stage 1 and Stage 2) using `python scripts/compare_masks.py --new "$NEW_OUT/fold_0" --reference "$ORIGINAL_REPORT"`. Repeat for each fold, ensure complete case coverage and evaluate Dice/NSD/ASSD/HD95 using the original metric definitions. This comparison checks cases emitted by the selected fold, not all original cases automatically.
-7. Optionally run `python -m hcc_refinement.research.report --help` to reproduce the original reporting from frozen CSVs. `--verify-model-scores --cache-dir ... --model-device cuda:0 --eval-batch-size 4` verifies scores from the original cache using the shared CNN. The standalone path must be verified separately as above.
-8. Only if authorized and necessary, rerun the entire training experiment: `RESULTS_RUN=... RAW_DIR=... OUT_DIR=... bash scripts/reproduce.sh`. It refuses an existing output path and preserves the recorded scientific arguments. It has not been executed here.
-9. Build and test Docker on an authorized NVIDIA host. Benchmark warm and cold runs on identical inputs, recording hardware, software, wall time, peak process RAM and CUDA allocated/reserved memory, and confirm unchanged predictions. Current reports provide wall time, throughput, process peak RSS and CUDA allocator peaks.
-10. Do not publish until regression, security review, model/data permissions and licensing are complete. No external clinical service is included.
+## Input conventions
+
+- CT: `images/case_001_0000.nii.gz`.
+- nnU-Net exports: `predictions/case_001.nii.gz` and `predictions/case_001.npz`.
+- Mask labels: 0 background, 1 liver, 2 tumor. NPZ contains three probability channels on the exported mask grid in ZYX order (or distinguishable XYZ order, following the original loader; cubic shapes are treated as ZYX).
+- CT is aligned to the segmentation grid if necessary. No ground truth or pickle file is required for standalone inference.
+- A bundle contains trusted fold-specific checkpoints, thresholds, calibrated policies and geometry configuration. Assemble it from the original artifacts using `pack-model`; do not guess policy values or choose a fold by performance. No generally validated single deployment model is supplied.
+- Stage outputs are binary 0/1 tumor masks, not multiclass segmentation maps. Use a fresh output directory.
+
+## Regression procedure
+
+Run native or container inference for each original fold using the matching checkpoints. Keep the original data and outputs unchanged. Verify physical geometry of reference and new masks, and confirm complete coverage. Example commands for fold 0:
+
+```bash
+hcc-refine verify-oof \
+  --reference "$ARTIFACTS/b2_reference/oof_per_component.csv" \
+  --reports "$OUTPUT_ROOT/fold_0/reports" --fold 0
+
+python scripts/compare_masks.py \
+  --new "$OUTPUT_ROOT/fold_0" --reference "$ARTIFACTS/final_reporting"
+```
+
+Repeat for all folds. Score verification uses a default tolerance of 3e-4; component decisions and voxel masks must match, along with physical geometry. Do not compare compressed NIfTI byte streams. Use `scripts/check_coverage.py` to check case and mask completeness (see [container setup](release.md)).
+
+## Original research experiment
+
+The original preparation, calibration, training and reporting modules are in `src/hcc_refinement/research/`. With authorized access to the original data and predictions, the recorded workflow can be invoked using:
+
+```bash
+RESULTS_RUN=/path/to/nnunet_results RAW_DIR=/path/to/raw_data \
+  OUT_DIR=/path/to/new_experiment bash scripts/reproduce.sh
+```
+
+The original training experiment has not been independently rerun as part of this software release. Regression used the saved fold-specific artifacts and original outputs. No external or prospective clinical validation is implied by these checks.

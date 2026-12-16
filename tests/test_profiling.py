@@ -42,7 +42,8 @@ def test_cpu_memory_monitor():
         assert result['process_peak_rss_mib'] > 0
 
 
-def test_profile_inference_cli(tmp_path):
+@pytest.mark.parametrize("prefetch", [0, 1])
+def test_profile_inference_cli(tmp_path, prefetch):
     sitk = pytest.importorskip('SimpleITK')
     import numpy as np
     from hcc_refinement.cli import parser
@@ -63,17 +64,25 @@ def test_profile_inference_cli(tmp_path):
     (bundle / 'stage1_thresholds.csv').write_text('outer_fold,tau_star\n0,0.88\n')
     (bundle / 'fold_results.csv').write_text('outer_fold,tau_original,selected_epoch,flip_gamma\n0,0.88,0,identity\n')
     (bundle / 'config.json').write_text(json.dumps(dict(band=.05, patch_shape=[16]*3, fov_mm=[32]*3, max_views=2)))
+    import shutil
+    shutil.copyfile(inputs / 'case_0000.nii.gz', inputs / 'case2_0000.nii.gz')
+    for suffix in ('.nii.gz', '.npz'):
+        shutil.copyfile(predictions / f'case{suffix}', predictions / f'case2{suffix}')
     args = parser().parse_args(['predict', '--images', str(inputs), '--predictions', str(predictions),
-                                '--bundle', str(bundle), '--fold', '0', '--output', str(output)])
+                                '--bundle', str(bundle), '--fold', '0', '--output', str(output), '--prefetch', str(prefetch)])
     args.func(args)
     summary = summarize_reports(output)
-    assert summary['n_cases'] == 1
+    assert summary['n_cases'] == 2
+    assert summary['prefetch'] == prefetch
+    assert summary['wall_cases_per_minute'] > 0
     assert 'probability_decode' in summary['metrics']
     assert 'stage1_export' in summary['metrics']
     assert json.loads((output/'run.json').read_text())['memory']['cuda_peak_allocated_mib'] is None
     for stage in ('stage1', 'stage2'):
         arr = sitk.GetArrayFromImage(sitk.ReadImage(str(output/stage/'case.nii.gz')))
         assert np.array_equal(arr, mask == 2)
+        other = sitk.GetArrayFromImage(sitk.ReadImage(str(output/stage/'case2.nii.gz')))
+        assert np.array_equal(other, arr)
 
 
 def test_v020_profile_compatibility(tmp_path):

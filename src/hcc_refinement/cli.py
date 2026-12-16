@@ -1,5 +1,6 @@
 """CLI for model bundle assembly, batch inference and frozen OOF comparison."""
 import argparse
+from contextlib import closing
 import csv
 import json
 import logging
@@ -41,7 +42,8 @@ def pack(args):
 
 def predict(args):
     from .pipeline import RefinementPipeline
-    from .image_io import save_mask
+    from .image_io import load_case, save_mask
+    from .execution import iter_loaded
     from .profiling import MemoryMonitor
     if args.output.exists() and any(args.output.iterdir()):
         raise FileExistsError('Output directory must be empty')
@@ -63,27 +65,43 @@ def predict(args):
     times = []
     monitor = MemoryMonitor(pipeline.device)
     run_start = perf_counter()
-    for cid, image, mask, p in jobs:
-        start = perf_counter()
-        result, ref = pipeline.predict(image, mask, p, cid)
-        export_start = perf_counter()
-        save_mask(args.output / 'stage2' / f'{cid}.nii.gz', result.stage2_mask, ref)
-        result.timing_seconds['stage2_export'] = perf_counter() - export_start
-        export_start = perf_counter()
-        save_mask(args.output / 'stage1' / f'{cid}.nii.gz', result.stage1_mask, ref)
-        result.timing_seconds['stage1_export'] = perf_counter() - export_start
-        report = {'case_id': cid, 'fold': args.fold, 'software_version': __version__,
-                  'timing_seconds': {**result.timing_seconds, 'end_to_end': perf_counter()-start},
-                  'components': result.decisions}
-        target = args.output / 'reports' / f'{cid}.json'
-        target.parent.mkdir(exist_ok=True)
-        target.write_text(json.dumps(report, indent=2, allow_nan=False)+'\n')
-        times.append(report['timing_seconds']['end_to_end'])
-        LOG.info('Completed %s (%d components)', cid, len(result.decisions))
+    prefetch = args.prefetch
+    latencies = []
+    with closing(iter_loaded(jobs, load_case, prefetch)) as loaded_cases:
+        for loaded in loaded_cases:
+            start = perf_counter()
+            cid = loaded.case_id
+            ct, mask, prob, ref = loaded.arrays
+            result = pipeline.predict_arrays(ct, mask, prob, ref.GetSpacing()[::-1], cid)
+            result.timing_seconds.update(loaded.timings)
+            export_start = perf_counter()
+            save_mask(args.output / 'stage2' / f'{cid}.nii.gz', result.stage2_mask, ref)
+            result.timing_seconds['stage2_export'] = perf_counter() - export_start
+            export_start = perf_counter()
+            save_mask(args.output / 'stage1' / f'{cid}.nii.gz', result.stage1_mask, ref)
+            result.timing_seconds['stage1_export'] = perf_counter() - export_start
+            finished = perf_counter()
+            service = loaded.timings['input_total'] + finished - start
+            latency = finished - loaded.started
+            report = {'case_id': cid, 'fold': args.fold, 'software_version': __version__,
+                      'prefetch': prefetch,
+                      'timing_seconds': {**result.timing_seconds, 'end_to_end': service},
+                      'load_to_export_seconds': latency,
+                      'ready_wait_seconds': start - loaded.finished,
+                      'components': result.decisions}
+            target = args.output / 'reports' / f'{cid}.json'
+            target.parent.mkdir(exist_ok=True)
+            target.write_text(json.dumps(report, indent=2, allow_nan=False)+'\n')
+            times.append(service)
+            latencies.append(latency)
+            LOG.info('Completed %s (%d components)', cid, len(result.decisions))
+            del ct, mask, prob, ref, loaded, result
     elapsed = perf_counter() - run_start
     (args.output / 'run.json').write_text(json.dumps({'software_version': __version__, 'n_cases': len(times), 'model_init_seconds': init_time,
         'mean_case_seconds': sum(times)/len(times), 'cases_per_minute_excluding_init': 60*len(times)/sum(times),
-        'device': args.device, 'batch_size': args.batch_size,
+        'device': args.device, 'batch_size': args.batch_size, 'prefetch': prefetch,
+        'mean_load_to_export_seconds': sum(latencies)/len(latencies),
+        'case_timing_semantics': 'input service + consumer service; excludes ready wait',
         'wall_seconds_excluding_init': elapsed, 'wall_cases_per_minute': 60*len(times)/elapsed,
         'memory': monitor.summary()}, indent=2)+'\n')
 
@@ -143,6 +161,8 @@ def parser():
     q.add_argument('--fold', type=int, required=True)
     q.add_argument('--device', default='cpu')
     q.add_argument('--batch-size', type=int, default=2)
+    q.add_argument('--prefetch', type=int, choices=(0, 1), default=0,
+                   help='overlap loading of at most one upcoming scan (default: 0)')
     q.set_defaults(func=predict)
     v = sub.add_parser('verify-oof', help='compare live component scores and actions to frozen CSV')
     v.add_argument('--reference', type=Path, required=True)

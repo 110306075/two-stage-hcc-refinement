@@ -80,3 +80,29 @@ The new `probability_extract_and_alignment` field replaces `probability_reload_a
 The old reload-and-alignment interval was 2.917 s/scan; eliminating it entirely would yield an illustrative 1.70x speedup if all other times were unchanged. Some alignment and extraction remain, so this is not an expected or measured speedup. Memory reduction is also unmeasured. Full NPZ decompression is still necessary for the existing input format.
 
 Run matched fold 0 benchmarks with unchanged environment, bundle, batch size and inputs, separate outputs and comparable load/cache conditions. Repeat each version (ideally interleaved) before quantifying gains. Perform component and voxel regression for every fold before promoting v0.3.0 to the reference version. Rebuild and independently validate the GPU container before release. Do not report v0.1.1 container validation as validation of v0.3.0.
+
+
+## v0.3.0 measured single-pass optimization
+
+Project developer's native fold 0 runs on the RTX 3090 (47 scans, batch size 4); both component and mask verification passed in both versions. These are preliminary single-run comparisons, not a controlled repeated benchmark.
+
+| Metric | v0.2.0 | v0.3.0 |
+|---|---:|---:|
+| Mean latency (s) | 7.091 | 4.161 |
+| P50 (s) | 5.812 | 3.455 |
+| P95 (s) | 12.657 | 7.018 |
+| Wall scans/min | 8.461 | 14.420 |
+| Peak process RSS (MiB) | 7689.65 | 5940.47 |
+| Peak allocated CUDA memory (MiB) | 127.85 | 127.85 |
+| Probability reload/extract and alignment (s) | 2.917 | 0.210 |
+| Probability decode (s) | 2.575 | 2.486 |
+
+The remaining probability decode interval accounts for 59.7% of mean latency. End-to-end latency decreased by 41.3%, peak RSS by 22.7%. Full five-fold and container regression for this revision have not been reported.
+
+## v0.4.0 bounded input prefetch
+
+`predict --prefetch 1` runs one CPU loader thread ahead of the main-thread inference and export consumer. No algorithmic changes to input conversion, model, decision policy or mask export are intended. Only one future is submitted at a time, and cases are consumed in sorted order. A loading failure propagates to the caller, and outstanding work is cancelled where possible and joined on exit. A failed run may leave partial outputs; use a fresh output directory for a retry. `--prefetch 0` is the default and runs the same load/consumer functions synchronously. This bounds scan count, not bytes; use sequential mode if host RAM is constrained. Concurrent SimpleITK and NumPy work may compete for CPU threads, memory bandwidth or storage bandwidth.
+
+Timing semantics: `timing_seconds.end_to_end` is the sum of input service and consumer service through mask export, excluding time waiting for the consumer. Under prefetch these per-case intervals overlap across scans. `load_to_export_seconds` includes the ready wait; `ready_wait_seconds` measures time between load completion and start of consumption. `mean_load_to_export_seconds` averages the former. `cases_per_minute_excluding_init` is the legacy reciprocal mean service rate, not concurrent throughput. Use `wall_seconds_excluding_init` and `wall_cases_per_minute` for actual batch throughput, including report writing and pipeline startup/drain. Profile shares are relative to summed service time, not wall time. Do not mix prefetch modes in one profile. Peak process RSS is a process lifetime high-water mark, and CUDA statistics are PyTorch allocator peaks.
+
+Benchmark sequential and prefetched mode in separate fresh processes with identical inputs, bundle, hardware, dependency versions and batch size, using separate output directories. Repeat in alternating order under comparable system load, record available host RAM and report median wall throughput, peak RSS and per-case latency. Compare both modes to frozen OOF decisions and reference masks. The gain and memory cost have not been measured yet. Avoid running both modes concurrently; that would confound the comparison.

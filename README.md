@@ -2,7 +2,7 @@
 
 A research toolkit for refining hepatocellular carcinoma segmentation from exported nnU-Net predictions. It preserves the original hard-mask connected components, applies Stage 1 (Confidence Filtering), then uses a shared-weight 3D CNN in Stage 2 (Reference-Aware Reassessment) to reassess uncertain components using confident components from the same scan.
 
-**Release candidate · Research use only.** No clinical deployment or prospective validation is claimed. Model weights and patient data are not distributed with this source snapshot. Version 0.1.1 passed native and Docker five-fold regression checks on the original evaluation set (233 scans, 589 components, 466 stage masks). Version 0.2.0 adds instrumentation and passed fold 0 native regression checks. Version 0.3.0 removes redundant probability decoding and unused channel alignment; full dataset and container regression are pending.
+**Release candidate · Research use only.** No clinical deployment or prospective validation is claimed. Model weights and patient data are not distributed with this source snapshot. Version 0.1.1 passed native and Docker five-fold regression checks on the original evaluation set (233 scans, 589 components, 466 stage masks). Version 0.2.0 adds instrumentation and passed fold 0 native regression checks. Version 0.3.0 removes redundant probability decoding and unused channel alignment; fold 0 native regression passed. On that fold, mean latency decreased from 7.091 to 4.161 s and peak process RSS from 7689.65 to 5940.47 MiB (single-run comparison). Version 0.4.0 adds optional bounded input prefetching; its real-data regression and performance remain pending.
 
 ## Architecture
 
@@ -55,14 +55,18 @@ hcc-refine predict --images ./images --predictions ./predictions \
 
 Outputs: `stage1/`, `stage2/` (binary 0/1 tumor masks, not multiclass label maps), `reports/` (component decisions and wall time), and `run.json` (throughput and initialization time). Model instances are reused; a bounded four-component cache avoids materializing all cropped patches simultaneously. Detailed input/export timings, process peak RSS, and CUDA allocator peaks are recorded. The native-grid inference loader decodes the probability archive once, validates all channels in bounded chunks, and aligns only the required tumor channel using the original spatial conversion.
 
+### Optional input prefetching
+
+Add `--prefetch 1` to `predict` to overlap the next scan's CPU loading and decompression with the current scan's refinement and export. The default `--prefetch 0` remains sequential. One loader thread and one main-thread consumer limit the number of simultaneously active scans to two, but do not impose a hard RAM limit. The GPU model is not shared across threads. Use `wall_cases_per_minute` in `run.json` for throughput comparisons; per-case service times can overlap. See [profiling](docs/profiling.md).
+
 ## Container
 
 ```bash
-docker build -t hcc-refinement:0.3.0 .
+docker build -t hcc-refinement:0.4.0 .
 docker run --rm --gpus all --user "$(id -u):$(id -g)" \
   -v "$PWD/images:/images:ro" -v "$PWD/predictions:/predictions:ro" \
   -v "$PWD/bundle:/bundle:ro" -v "$PWD/outputs:/outputs" \
-  hcc-refinement:0.3.0 predict --images /images --predictions /predictions \
+  hcc-refinement:0.4.0 predict --images /images --predictions /predictions \
   --bundle /bundle --fold 0 --device cuda:0 --output /outputs
 ```
 
@@ -87,6 +91,7 @@ The command summarizes one inference output directory or a root containing `fold
 | `probabilities.py` | Bounded probability validation and native-grid tumor channel extraction |
 | `research/` | Feature preparation, calibration, nested-fold training and frozen OOF reporting |
 | `metrics.py` | Original segmentation metrics |
+| `execution.py` | Ordered, bounded CPU input prefetching |
 | `profiling.py` | Timing aggregation and memory high-water marks |
 
 See [architecture and migration](docs/architecture.md), [regression validation](docs/validation.md), and [implementation status](docs/implementation-status.md). Institution and coauthor approval, publication status, attribution and an appropriate license must be resolved before public release.

@@ -50,6 +50,10 @@ def summarize_reports(root: Path):
     keys = [(r['fold'], r['case_id']) for r in reports]
     if len(set(keys)) != len(keys):
         raise ValueError('Duplicate fold/case report')
+    modes = {r.get('prefetch', 0) for r in reports}
+    if len(modes) != 1:
+        raise ValueError('Do not mix execution modes in a profile')
+    prefetch = modes.pop()
     timings = [r['timing_seconds'] for r in reports]
     schemas = []
     for t in timings:
@@ -84,8 +88,17 @@ def summarize_reports(root: Path):
                             p50_seconds=float(np.percentile(values, 50)),
                             p95_seconds=float(np.percentile(values, 95)),
                             share_percent=float(100*values.sum()/total))
-    return dict(n_cases=len(rows), total_case_seconds=total,
-                cases_per_minute=60*len(rows)/total, metrics=metrics)
+    summary = dict(n_cases=len(rows), total_case_seconds=total,
+                   cases_per_minute=60*len(rows)/total, metrics=metrics,
+                   prefetch=prefetch, timing_semantics='per-case service time; may overlap' if prefetch else 'sequential case time')
+    run_paths = sorted({p.parent.parent / 'run.json' for p in paths})
+    if all(p.is_file() for p in run_paths):
+        runs = [json.loads(p.read_text()) for p in run_paths]
+        if all('wall_seconds_excluding_init' in r for r in runs) and sum(r['n_cases'] for r in runs) == len(rows):
+            wall = sum(r['wall_seconds_excluding_init'] for r in runs)
+            if wall > 0:
+                summary.update(wall_seconds_excluding_init=wall, wall_cases_per_minute=60*len(rows)/wall)
+    return summary
 
 
 def format_summary(summary):
@@ -94,4 +107,8 @@ def format_summary(summary):
     for key, m in summary['metrics'].items():
         lines.append(f"{key:<36}{m['mean_seconds']:>10.3f}{m['p50_seconds']:>10.3f}"
                      f"{m['p95_seconds']:>10.3f}{m['share_percent']:>9.1f}%")
+    if summary.get('prefetch'):
+        lines.append('Shares describe summed service times, not batch wall time (input and compute overlap).')
+    if 'wall_cases_per_minute' in summary:
+        lines.append(f"Wall throughput: {summary['wall_cases_per_minute']:.3f} scans/min")
     return '\n'.join(lines)

@@ -9,7 +9,7 @@ jobs:
   build:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
       - run: test -s requirements-runtime.lock
       - run: docker build -f Dockerfile.locked -t hcc-refinement:ci .
       - run: docker run --rm hcc-refinement:ci --version

@@ -4,10 +4,35 @@ Research implementation of reference-aware post-processing for hepatocellular ca
 
 ## Method
 
-- **Stage 1 — Confidence filtering:** makes component-level decisions using mean tumor probability.
-- **Stage 2 — Reference-aware reassessment:** uses a shared-weight 3D CNN and confident components from the same scan to reassess uncertain predictions.
+```mermaid
+flowchart TD
+    A[CT scan + nnU-Net mask and probability map] --> B[Predicted tumor components]
+    B --> C[Stage 1: Confidence Filtering]
+    B --> D[Candidate and same-scan reference patches]
+    C --> E[Stage 1 tumor mask]
+    C --> F[Stage 2: Reference-Aware Reassessment]
+    D --> F
+    F --> G[Refined tumor mask]
+```
+
+- **Stage 1 — Confidence Filtering:** applies a calibrated threshold to the mean tumor probability of each predicted connected component.
+- **Stage 2 — Reference-Aware Reassessment:** uses a shared-weight 3D CNN to compare candidate components with confident components from the same scan. Within a calibrated uncertainty band, the model can reverse the Stage 1 decision, either retaining a previously rejected component or removing a previously retained component.
 
 The method operates on existing predicted tumor components and cannot add voxels outside the original tumor mask. See [method and code structure](docs/architecture.md) for details.
+
+## Segmentation performance
+
+Case-level HCC segmentation results from five-fold cross-validation on 233 CT scans (mean ± sample standard deviation). The baseline is the original nnU-Net prediction.
+
+| Metric | Baseline | Stage 1 | Stage 2 |
+|---|---:|---:|---:|
+| Tumor Dice ↑ | 0.7536 ± 0.2135 | 0.7647 ± 0.2255 | **0.7737 ± 0.2079** |
+| Tumor precision ↑ | 0.7866 ± 0.2237 | 0.8185 ± 0.2136 | **0.8194 ± 0.2106** |
+| HD95 (mm) ↓ | 47.43 ± 61.82 | 27.89 ± 39.67 | **25.69 ± 37.92** |
+| ASSD (mm) ↓ | 9.25 ± 15.54 | 6.25 ± 15.54 | **5.78 ± 15.13** |
+| False positives per case ↓ | 1.03 ± 1.74 | 0.19 ± 0.47 | **0.16 ± 0.50** |
+
+Compared with the baseline, the two-stage method improved mean tumor Dice by **2.01 percentage points** and reduced false-positive components per case by approximately **84%**.
 
 ## Setup
 
@@ -39,7 +64,7 @@ hcc-refine predict \
 
 Outputs include Stage 1 and Stage 2 binary tumor masks, component-level reports and a runtime summary. Use `--prefetch 0` (default) for sequential processing. Select the fold matching the original experiment. See [input conventions and regression checks](docs/validation.md) and [GPU container setup](docs/release.md).
 
-## Evaluation and runtime
+## Implementation validation and runtime
 
 The optimized native implementation (v0.4.0) and the dependency-pinned release candidate were checked against the original research outputs across five folds: 233 CT scans, 589 predicted components and 466 stage masks. Component decisions and voxel-level masks matched the reference; score verification used the configured numerical tolerance. This is implementation regression validation, not prospective clinical evaluation.
 

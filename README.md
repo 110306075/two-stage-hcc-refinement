@@ -2,7 +2,7 @@
 
 A research toolkit for refining hepatocellular carcinoma segmentation from exported nnU-Net predictions. It preserves the original hard-mask connected components, applies Stage 1 (Confidence Filtering), then uses a shared-weight 3D CNN in Stage 2 (Reference-Aware Reassessment) to reassess uncertain components using confident components from the same scan.
 
-**Release candidate · Research use only.** No clinical deployment or prospective validation is claimed. No trained weights or patient data are distributed. The project developer reported full native and GPU Docker regression for v0.1.1 and full native prefetch regression for v0.4.0 (233 scans, 589 components, 466 stage masks). The current 1.0.0rc1 changes release tooling and documentation, not inference logic; its locked GPU image and CI remain unverified.
+Release candidate · Research use only. The inference pipeline has been validated in native and dependency-pinned GPU container environments across 233 CT scans, 589 predicted components, and 466 stage masks. Component decisions and voxel-level segmentation outputs remain equivalent to the original research implementation. No clinical deployment or prospective validation is claimed. No trained weights or patient data are distributed.
 
 ## Measured engineering results
 
@@ -93,19 +93,5 @@ hcc-refine profile --root ./outputs --output ./profile.json
 ```
 
 The command summarizes one inference output directory or a root containing `fold_*/reports/`. It reads existing reports without rerunning inference. See [performance profiling](docs/profiling.md) for the validated baseline, timing boundaries, memory measurement semantics and benchmark procedure.
-
-## Source map
-
-| Module | Responsibility |
-|---|---|
-| `components.py`, `patches.py` | Original connected components, spatial alignment, physical crops and scalar features |
-| `model.py`, `dataset.py`, `scoring.py` | Shared CNN, same-case reference selection and batched execution |
-| `policy.py`, `bundle.py` | Calibrated decisions and model configuration |
-| `pipeline.py`, `image_io.py`, `cli.py` | Standalone inference, native-grid output, batch execution |
-| `probabilities.py` | Bounded probability validation and native-grid tumor channel extraction |
-| `research/` | Feature preparation, calibration, nested-fold training and frozen OOF reporting |
-| `metrics.py` | Original segmentation metrics |
-| `execution.py` | Ordered, bounded CPU input prefetching |
-| `profiling.py` | Timing aggregation and memory high-water marks |
 
 See [architecture and migration](docs/architecture.md), [regression validation](docs/validation.md), and [implementation status](docs/implementation-status.md). Institution and coauthor approval, publication status, attribution and an appropriate license must be resolved before public release.

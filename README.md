@@ -2,7 +2,19 @@
 
 A research toolkit for refining hepatocellular carcinoma segmentation from exported nnU-Net predictions. It preserves the original hard-mask connected components, applies Stage 1 (Confidence Filtering), then uses a shared-weight 3D CNN in Stage 2 (Reference-Aware Reassessment) to reassess uncertain components using confident components from the same scan.
 
-**Release candidate · Research use only.** No clinical deployment or prospective validation is claimed. Model weights and patient data are not distributed with this source snapshot. Version 0.1.1 passed native and Docker five-fold regression checks on the original evaluation set (233 scans, 589 components, 466 stage masks). Version 0.2.0 adds instrumentation and passed fold 0 native regression checks. Version 0.3.0 removes redundant probability decoding and unused channel alignment; fold 0 native regression passed. On that fold, mean latency decreased from 7.091 to 4.161 s and peak process RSS from 7689.65 to 5940.47 MiB (single-run comparison). Version 0.4.0 adds optional bounded input prefetching; its real-data regression and performance remain pending.
+**Release candidate · Research use only.** No clinical deployment or prospective validation is claimed. No trained weights or patient data are distributed. The project developer reported full native and GPU Docker regression for v0.1.1 and full native prefetch regression for v0.4.0 (233 scans, 589 components, 466 stage masks). The current 1.0.0rc1 changes release tooling and documentation, not inference logic; its locked GPU image and CI remain unverified.
+
+## Measured engineering results
+
+Repeated native benchmarks on fold 0 (47 CT scans, RTX 3090, Intel i5-14600K, 62 GiB RAM, batch size 4; three runs per configuration, mean ± sample SD):
+
+| Metric | v0.2.0 baseline | v0.4.0 sequential | v0.4.0 prefetch |
+|---|---:|---:|---:|
+| Wall scans/min | 8.709 ± 0.025 | 14.526 ± 0.083 | 17.961 ± 0.014 |
+| Batch time (s) | 323.791 ± 0.945 | 194.136 ± 1.116 | 157.008 ± 0.126 |
+| Peak process RSS (MiB) | 7726.660 ± 40.759 | 5771.592 ± 2.530 | 6100.264 ± 5.855 |
+
+Single-pass input loading and bounded prefetch together achieved 2.06× throughput and 21.0% lower peak RSS relative to the instrumented baseline. Concurrency alone added 23.6% throughput for 5.7% more peak RSS. Baseline and optimized runs were in separate benchmark sessions; concurrency modes were alternated. These measurements are hardware- and dataset-specific, and cover post-processing of existing nnU-Net predictions, not nnU-Net itself. Full five-fold v0.4.0 prefetch inference: 17.707 scans/min, 789.513 s total excluding model initialization, maximum process peak RSS 6055.938 MiB. Component decisions and stage masks matched the original reference. See [profiling](docs/profiling.md) and [release checks](docs/release.md).
 
 ## Architecture
 
@@ -53,7 +65,7 @@ hcc-refine predict --images ./images --predictions ./predictions \
   --bundle ./bundle --fold 0 --device cuda:0 --output ./outputs
 ```
 
-Outputs: `stage1/`, `stage2/` (binary 0/1 tumor masks, not multiclass label maps), `reports/` (component decisions and wall time), and `run.json` (throughput and initialization time). Model instances are reused; a bounded four-component cache avoids materializing all cropped patches simultaneously. Detailed input/export timings, process peak RSS, and CUDA allocator peaks are recorded. The native-grid inference loader decodes the probability archive once, validates all channels in bounded chunks, and aligns only the required tumor channel using the original spatial conversion.
+Outputs: `stage1/`, `stage2/` (binary 0/1 tumor masks, not multiclass label maps), `reports/` (component decisions and service/elapsed timings), and `run.json` (throughput and initialization time). Model instances are reused; a bounded four-component cache avoids materializing all cropped patches simultaneously. Detailed input/export timings, process peak RSS, and CUDA allocator peaks are recorded. The native-grid inference loader decodes the probability archive once, validates all channels in bounded chunks, and aligns only the required tumor channel using the original spatial conversion.
 
 ### Optional input prefetching
 
@@ -61,13 +73,15 @@ Add `--prefetch 1` to `predict` to overlap the next scan's CPU loading and decom
 
 ## Container
 
+For a release build using the captured native GPU runtime dependency versions, follow [release checks](docs/release.md) and use `Dockerfile.locked`. The standard Dockerfile below is a convenience build with dependency ranges, not the locked release image.
+
 ```bash
-docker build -t hcc-refinement:0.4.0 .
+docker build -t hcc-refinement:1.0.0-rc.1 .
 docker run --rm --gpus all --user "$(id -u):$(id -g)" \
   -v "$PWD/images:/images:ro" -v "$PWD/predictions:/predictions:ro" \
   -v "$PWD/bundle:/bundle:ro" -v "$PWD/outputs:/outputs" \
-  hcc-refinement:0.4.0 predict --images /images --predictions /predictions \
-  --bundle /bundle --fold 0 --device cuda:0 --output /outputs
+  hcc-refinement:1.0.0-rc.1 predict --images /images --predictions /predictions \
+  --bundle /bundle --fold 0 --device cuda:0 --prefetch 1 --output /outputs
 ```
 
 Create `outputs` before running. Requires Linux NVIDIA GPU host with compatible driver and NVIDIA Container Toolkit. CPU image alternative: build with `--build-arg TORCH_INDEX=https://download.pytorch.org/whl/cpu`, omit `--gpus all`, and use `--device cpu`. The v0.1.1 image was built and GPU-validated on an RTX 3090; rebuild and validate the current version. No weights or medical data are copied into the image.

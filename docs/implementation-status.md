@@ -34,3 +34,8 @@ Local CPU verification: 29 tests passed and 4 skipped (SimpleITK unavailable). S
 ## 0.4.0 bounded input prefetch
 
 The project developer reported both v0.3.0 native fold 0 verification checks passing; see measured comparison in `profiling.md`. Added opt-in ordered single-worker prefetch and explicit service-time versus batch-wall-time reporting. Sequential execution remains default. No model or medical-image conversion changes are intended. Local CPU suite: 33 passed, 5 skipped (SimpleITK unavailable, including sequential and prefetched NIfTI CLI integration). Native real-data and container equivalence, throughput and resource measurements for v0.4.0 remain pending.
+
+
+## 1.0.0rc1 release preparation
+
+The project developer reported successful full native v0.4.0 prefetch regression and complete coverage (233 scans, 589 components, 466 stage masks), and repeated performance measurements for baseline and both execution modes (see profiling.md). The RC changes package version, documentation, dependency-capture tooling, coverage checks and build workflows only. Inference implementation is unchanged. The actual GPU runtime lock must be captured on the validated host; the locked container, clean package build and hosted CI have not yet been verified. Public release remains subject to institutional/coauthor authorization and licensing.

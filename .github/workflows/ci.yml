@@ -12,4 +12,6 @@ jobs:
       - run: pip install '.[research,dev]' build
       - run: python -m pytest -q
       - run: python -m build
+      - run: pip install --force-reinstall --no-deps dist/*.whl
       - run: hcc-refine --help
+      - run: python examples/quickstart.py

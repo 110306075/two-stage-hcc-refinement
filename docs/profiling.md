@@ -105,4 +105,22 @@ The remaining probability decode interval accounts for 59.7% of mean latency. En
 
 Timing semantics: `timing_seconds.end_to_end` is the sum of input service and consumer service through mask export, excluding time waiting for the consumer. Under prefetch these per-case intervals overlap across scans. `load_to_export_seconds` includes the ready wait; `ready_wait_seconds` measures time between load completion and start of consumption. `mean_load_to_export_seconds` averages the former. `cases_per_minute_excluding_init` is the legacy reciprocal mean service rate, not concurrent throughput. Use `wall_seconds_excluding_init` and `wall_cases_per_minute` for actual batch throughput, including report writing and pipeline startup/drain. Profile shares are relative to summed service time, not wall time. Do not mix prefetch modes in one profile. Peak process RSS is a process lifetime high-water mark, and CUDA statistics are PyTorch allocator peaks.
 
-Benchmark sequential and prefetched mode in separate fresh processes with identical inputs, bundle, hardware, dependency versions and batch size, using separate output directories. Repeat in alternating order under comparable system load, record available host RAM and report median wall throughput, peak RSS and per-case latency. Compare both modes to frozen OOF decisions and reference masks. The gain and memory cost have not been measured yet. Avoid running both modes concurrently; that would confound the comparison.
+Benchmark sequential and prefetched mode in separate fresh processes with identical inputs, bundle, hardware, dependency versions and batch size, using separate output directories. Repeat in alternating order under comparable system load, record available host RAM and report median wall throughput, peak RSS and per-case latency. Compare both modes to frozen OOF decisions and reference masks. The measured gain and memory cost are recorded below. Avoid running both modes concurrently; that would confound the comparison.
+
+
+## Repeated v0.4.0 benchmarks and full native regression
+
+Reported by the project developer. RTX 3090, Intel Core i5-14600K (20 logical CPUs), 62 GiB system RAM, batch size 4, fold 0 (47 scans), three separate processes per configuration. Mean ± sample SD. Baseline repetitions were conducted in a separate session; v0.4.0 modes alternated order. Filesystem cache was not manually cleared; this is not a cold-cache benchmark.
+
+| Metric | v0.2.0 baseline | v0.4.0 sequential | v0.4.0 prefetch |
+|---|---:|---:|---:|
+| Wall throughput (scans/min) | 8.709 ± 0.025 | 14.526 ± 0.083 | 17.961 ± 0.014 |
+| Batch wall time (s) | 323.791 ± 0.945 | 194.136 ± 1.116 | 157.008 ± 0.126 |
+| Mean service time (s) | 6.889 ± 0.020 | 4.128 ± 0.024 | 4.181 ± 0.001 |
+| Mean load-to-export latency (s) | Not recorded | 4.128 ± 0.024 | 4.181 ± 0.001 |
+| Peak process RSS (MiB) | 7726.660 ± 40.759 | 5771.592 ± 2.530 | 6100.264 ± 5.855 |
+| Peak CUDA allocated (MiB) | 127.845 ± 0.000 | 127.845 ± 0.000 | 127.845 ± 0.000 |
+
+Overall throughput ratio 2.06×, wall-time reduction 51.5%, peak RSS reduction 21.0%. Prefetch versus optimized sequential mode: 23.6% higher throughput, 5.7% higher peak RSS, 1.3% higher mean load-to-export latency. Sequential mode remains the default. These are post-processing benchmarks only; peak RSS is per process, not total host usage, and CUDA allocation is not device-wide usage.
+
+Full native v0.4.0 prefetch regression: 233 unique scans, 589 components, 466 stage masks; component and voxel/geometry checks plus complete coverage passed. Sum of fold wall times excluding model initialization: 789.513 s (13.159 min); aggregate throughput 17.707 scans/min; maximum fold peak RSS 6055.938 MiB; maximum peak CUDA allocation 127.845 MiB. These full-dataset measurements are a separate run, not repeated baseline comparisons. Current RC container checks remain pending.

@@ -1,0 +1,16 @@
+name: Locked GPU container build (no publish)
+on:
+  workflow_dispatch:
+  push:
+    tags: ['v1.*']
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: test -s requirements-runtime.lock
+      - run: docker build -f Dockerfile.locked -t hcc-refinement:ci .
+      - run: docker run --rm hcc-refinement:ci --version
+      - run: docker run --rm --entrypoint python hcc-refinement:ci -c 'import torch, numpy, scipy, SimpleITK; print(torch.__version__)'

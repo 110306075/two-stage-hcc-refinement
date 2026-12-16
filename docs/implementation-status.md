@@ -14,3 +14,11 @@ No publication permission or open-source license is assumed. No trained weights,
 ## 0.1.1 stage naming update
 
 The public API, inference output folders and report fields use stage 1 and stage 2 names. Original experiment artifacts and research schemas remain unchanged. Two additional tests cover legacy OOF verification and model-bundle naming. Linux CPU verification of this update: seven tests passed, one NIfTI test skipped (SimpleITK unavailable); synthetic quickstart passed. The user reported all six original 0.1.0 tests passing on their Mac. Re-run the updated suite there and perform the original GPU regression before publication.
+
+## 0.2.0 instrumentation
+
+Research-server validation reported by the project developer: v0.1.1 native and containerized inference passed all five folds on the original evaluation set (233 scan outputs, 589 verified components and 466 verified stage masks). The original v0.1.1 Docker image was 5.78 GB. See the preliminary benchmark in `profiling.md`. These are regression checks, not prospective clinical validation.
+
+Version 0.2.0 adds timings and memory measurements without modifying inference decisions, input conversion, CNN execution, or export format. Local CPU testing of this update is recorded below; GPU regression, NIfTI integration and new performance measurements are still required.
+
+Local verification for this revision: 10 tests passed, 2 skipped (SimpleITK not installed); CLI help, synthetic quickstart and Python compilation passed. No GPU or Docker validation was run for v0.2.0.

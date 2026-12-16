@@ -2,7 +2,7 @@
 
 A research toolkit for refining hepatocellular carcinoma segmentation from exported nnU-Net predictions. It preserves the original hard-mask connected components, applies Stage 1 (Confidence Filtering), then uses a shared-weight 3D CNN in Stage 2 (Reference-Aware Reassessment) to reassess uncertain components using confident components from the same scan.
 
-**Release candidate · Research use only.** No clinical deployment or prospective validation is claimed. Model weights and patient data are not distributed with this source snapshot. The refactored software requires regression validation with the original research artifacts before publication.
+**Release candidate · Research use only.** No clinical deployment or prospective validation is claimed. Model weights and patient data are not distributed with this source snapshot. Version 0.1.1 passed native and Docker five-fold regression checks on the original evaluation set (233 scans, 589 components, 466 stage masks). Version 0.2.0 adds instrumentation and requires repeat validation before release.
 
 ## Architecture
 
@@ -53,20 +53,28 @@ hcc-refine predict --images ./images --predictions ./predictions \
   --bundle ./bundle --fold 0 --device cuda:0 --output ./outputs
 ```
 
-Outputs: `stage1/`, `stage2/` (binary 0/1 tumor masks, not multiclass label maps), `reports/` (component decisions and wall time), and `run.json` (throughput and initialization time). Model instances are reused; a bounded four-component cache avoids materializing all cropped patches simultaneously. GPU speed and memory have not been benchmarked.
+Outputs: `stage1/`, `stage2/` (binary 0/1 tumor masks, not multiclass label maps), `reports/` (component decisions and wall time), and `run.json` (throughput and initialization time). Model instances are reused; a bounded four-component cache avoids materializing all cropped patches simultaneously. Version 0.2.0 adds detailed input/export timings, process peak RSS, and CUDA allocator peaks.
 
 ## Container
 
 ```bash
-docker build -t hcc-refinement:0.1.1 .
+docker build -t hcc-refinement:0.2.0 .
 docker run --rm --gpus all --user "$(id -u):$(id -g)" \
   -v "$PWD/images:/images:ro" -v "$PWD/predictions:/predictions:ro" \
   -v "$PWD/bundle:/bundle:ro" -v "$PWD/outputs:/outputs" \
-  hcc-refinement:0.1.1 predict --images /images --predictions /predictions \
+  hcc-refinement:0.2.0 predict --images /images --predictions /predictions \
   --bundle /bundle --fold 0 --device cuda:0 --output /outputs
 ```
 
-Create `outputs` before running. Requires Linux NVIDIA GPU host with compatible driver and NVIDIA Container Toolkit. CPU image alternative: build with `--build-arg TORCH_INDEX=https://download.pytorch.org/whl/cpu`, omit `--gpus all`, and use `--device cpu`. Dockerfile is provided but not yet built or GPU-validated. No weights or medical data are copied into the image.
+Create `outputs` before running. Requires Linux NVIDIA GPU host with compatible driver and NVIDIA Container Toolkit. CPU image alternative: build with `--build-arg TORCH_INDEX=https://download.pytorch.org/whl/cpu`, omit `--gpus all`, and use `--device cpu`. The v0.1.1 image was built and GPU-validated on an RTX 3090; rebuild and validate the current version. No weights or medical data are copied into the image.
+
+## Profile
+
+```bash
+hcc-refine profile --root ./outputs --output ./profile.json
+```
+
+The command summarizes one inference output directory or a root containing `fold_*/reports/`. It reads existing reports without rerunning inference. See [performance profiling](docs/profiling.md) for the validated baseline, timing boundaries, memory measurement semantics and benchmark procedure.
 
 ## Source map
 
@@ -78,5 +86,6 @@ Create `outputs` before running. Requires Linux NVIDIA GPU host with compatible 
 | `pipeline.py`, `image_io.py`, `cli.py` | Standalone inference, native-grid output, batch execution |
 | `research/` | Feature preparation, calibration, nested-fold training and frozen OOF reporting |
 | `metrics.py` | Original segmentation metrics |
+| `profiling.py` | Timing aggregation and memory high-water marks |
 
 See [architecture and migration](docs/architecture.md), [regression validation](docs/validation.md), and [implementation status](docs/implementation-status.md). Institution and coauthor approval, publication status, attribution and an appropriate license must be resolved before public release.

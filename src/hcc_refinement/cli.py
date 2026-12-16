@@ -42,6 +42,7 @@ def pack(args):
 def predict(args):
     from .pipeline import RefinementPipeline
     from .image_io import save_mask
+    from .profiling import MemoryMonitor
     if args.output.exists() and any(args.output.iterdir()):
         raise FileExistsError('Output directory must be empty')
     paths = sorted(args.predictions.glob('*.npz'))
@@ -60,11 +61,17 @@ def predict(args):
     init_time = perf_counter()-start
     args.output.mkdir(parents=True, exist_ok=True)
     times = []
+    monitor = MemoryMonitor(pipeline.device)
+    run_start = perf_counter()
     for cid, image, mask, p in jobs:
         start = perf_counter()
         result, ref = pipeline.predict(image, mask, p, cid)
+        export_start = perf_counter()
         save_mask(args.output / 'stage2' / f'{cid}.nii.gz', result.stage2_mask, ref)
+        result.timing_seconds['stage2_export'] = perf_counter() - export_start
+        export_start = perf_counter()
         save_mask(args.output / 'stage1' / f'{cid}.nii.gz', result.stage1_mask, ref)
+        result.timing_seconds['stage1_export'] = perf_counter() - export_start
         report = {'case_id': cid, 'fold': args.fold, 'software_version': __version__,
                   'timing_seconds': {**result.timing_seconds, 'end_to_end': perf_counter()-start},
                   'components': result.decisions}
@@ -73,9 +80,12 @@ def predict(args):
         target.write_text(json.dumps(report, indent=2, allow_nan=False)+'\n')
         times.append(report['timing_seconds']['end_to_end'])
         LOG.info('Completed %s (%d components)', cid, len(result.decisions))
+    elapsed = perf_counter() - run_start
     (args.output / 'run.json').write_text(json.dumps({'n_cases': len(times), 'model_init_seconds': init_time,
         'mean_case_seconds': sum(times)/len(times), 'cases_per_minute_excluding_init': 60*len(times)/sum(times),
-        'device': args.device, 'batch_size': args.batch_size}, indent=2)+'\n')
+        'device': args.device, 'batch_size': args.batch_size,
+        'wall_seconds_excluding_init': elapsed, 'wall_cases_per_minute': 60*len(times)/elapsed,
+        'memory': monitor.summary()}, indent=2)+'\n')
 
 
 def verify(args):
@@ -108,6 +118,15 @@ def verify(args):
     LOG.info('Verified %d component scores and decisions; voxel-level mask comparison is separate', len(actual))
 
 
+def profile(args):
+    from .profiling import summarize_reports, format_summary
+    summary = summarize_reports(args.root)
+    print(format_summary(summary))
+    if args.output is not None:
+        args.output.parent.mkdir(parents=True, exist_ok=True)
+        args.output.write_text(json.dumps(summary, indent=2, allow_nan=False) + '\n')
+
+
 def parser():
     p = argparse.ArgumentParser(prog='hcc-refine', description=__doc__)
     p.add_argument('--version', action='version', version=__version__)
@@ -132,6 +151,10 @@ def parser():
     v.add_argument('--mean-tol', type=float, default=1e-6)
     v.add_argument('--score-tol', type=float, default=3e-4)
     v.set_defaults(func=verify)
+    r = sub.add_parser('profile', help='summarize timing reports from a run or all folds')
+    r.add_argument('--root', type=Path, required=True)
+    r.add_argument('--output', type=Path)
+    r.set_defaults(func=profile)
     return p
 
 

@@ -101,7 +101,11 @@ def test_nifti_roundtrip(tmp_path):
     seg=sitk.GetImageFromArray(mask.astype(np.uint8)*2);seg.CopyInformation(image)
     sp=tmp_path/'seg.nii.gz';sitk.WriteImage(seg,str(sp))
     pp=tmp_path/'prob.npz';np.savez(pp,probabilities=np.stack([1-p,np.zeros_like(p),p]))
-    ct2,m,p2,ref=load_case(ip,sp,pp)
+    timing = {}
+    ct2,m,p2,ref=load_case(ip,sp,pp,timings=timing)
+    from hcc_refinement.profiling import DETAIL_FIELDS
+    assert set(DETAIL_FIELDS[:6]) <= timing.keys()
+    assert all(v >= 0 for v in timing.values())
     assert np.array_equal(mask,m) and np.allclose(p,p2)
     out=tmp_path/'output.nii.gz';save_mask(out,m,ref)
     assert sitk.ReadImage(str(out)).GetOrigin()==ref.GetOrigin()

@@ -110,5 +110,10 @@ class RefinementPipeline:
 
     def predict(self, image: Path, segmentation: Path, probabilities: Path, case_id: str = 'case'):
         from .image_io import load_case
-        ct, mask, prob, ref = load_case(image, segmentation, probabilities)
-        return self.predict_arrays(ct, mask, prob, ref.GetSpacing()[::-1], case_id), ref
+        timings = {}
+        start = perf_counter()
+        ct, mask, prob, ref = load_case(image, segmentation, probabilities, timings=timings)
+        timings['input_total'] = perf_counter() - start
+        result = self.predict_arrays(ct, mask, prob, ref.GetSpacing()[::-1], case_id)
+        result.timing_seconds.update(timings)
+        return result, ref
